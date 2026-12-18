@@ -56,6 +56,11 @@ class EpochExtractor:
         epoch_type: str = "p300",
     ):
         self.sample_rate = sample_rate
+        if epoch_type not in self.EPOCH_PARAMS:
+            valid = ", ".join(self.EPOCH_PARAMS.keys())
+            raise ValueError(
+                f"Unknown epoch_type {epoch_type!r}. Valid values are: {valid}"
+            )
         self.epoch_type = epoch_type
         params = self.EPOCH_PARAMS[epoch_type]
         self.epoch_samples = int(params["duration_s"] * sample_rate)

@@ -71,6 +71,15 @@ class DSPPipeline:
         epoch_type: str = "p300",      # or "motor_imagery"
         on_features: Optional[Callable] = None,
     ):
+        if isinstance(n_channels, bool) or not isinstance(n_channels, int) or n_channels <= 0:
+            raise ValueError(f"n_channels must be a positive integer, got {n_channels!r}")
+
+        valid_epoch_types = tuple(EpochExtractor.EPOCH_PARAMS.keys())
+        if epoch_type not in EpochExtractor.EPOCH_PARAMS:
+            raise ValueError(
+                f"Unknown epoch_type {epoch_type!r}. Valid values are: {', '.join(valid_epoch_types)}"
+            )
+
         self.n_channels = n_channels
         self.epoch_type = epoch_type
         self.on_features = on_features

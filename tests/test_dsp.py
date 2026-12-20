@@ -176,3 +176,25 @@ class TestDSPLatencyBudget:
         # Allow 6ms for compute (acquisition 4ms is hardware, not measured here)
         assert mean_ms < 6.0, f"DSP mean={mean_ms:.2f}ms exceeds 6ms budget"
         assert p95_ms < 9.0, f"DSP p95={p95_ms:.2f}ms exceeds 9ms budget"
+
+
+class TestDSPPipelineValidation:
+    """Validate DSPPipeline constructor arguments upfront."""
+
+    @pytest.mark.parametrize("bad_epoch_type", ["p30", "motor", "", "unknown"])
+    def test_rejects_unknown_epoch_type_with_valid_values(self, bad_epoch_type):
+        from dsp.pipeline import DSPPipeline
+
+        with pytest.raises(ValueError) as exc_info:
+            DSPPipeline(n_channels=8, epoch_type=bad_epoch_type)
+
+        msg = str(exc_info.value)
+        assert "p300" in msg
+        assert "motor_imagery" in msg
+
+    @pytest.mark.parametrize("bad_channels", [0, -1, -8, 1.5, True])
+    def test_rejects_non_positive_or_non_int_n_channels(self, bad_channels):
+        from dsp.pipeline import DSPPipeline
+
+        with pytest.raises(ValueError, match="n_channels"):
+            DSPPipeline(n_channels=bad_channels, epoch_type="p300")

@@ -45,7 +45,18 @@ class FeatureExtractor:
         Returns:
             feature_vector: 1D float32 array
         """
-        data = epoch.data   # (n_channels, n_samples)
+        data = np.asarray(epoch.data)   # (n_channels, n_samples)
+        if data.ndim != 2:
+            raise ValueError(
+                f"epoch data must be 2D (n_channels, n_samples), got {data.ndim}D"
+            )
+        if data.shape[0] != self.n_channels:
+            raise ValueError(
+                f"channel mismatch: extractor expects {self.n_channels} channels, "
+                f"got {data.shape[0]}"
+            )
+        if data.shape[0] == 0 or data.shape[1] == 0:
+            raise ValueError("epoch data is empty")
 
         psd_features = self._psd_features(data)
         time_features = self._time_domain_features(data)

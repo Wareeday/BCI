@@ -19,6 +19,37 @@ import numpy as np
 from scipy.signal import welch
 
 
+class TestFeatureExtractorChannelValidation:
+    def test_channel_mismatch_raises(self):
+        from dsp.epoch_extraction import Epoch
+        from dsp.feature_vector import FeatureExtractor
+
+        extractor = FeatureExtractor(250, 8)
+        epoch = Epoch(data=np.random.randn(2, 200), timestamp=0.0, epoch_type="p300")
+        with pytest.raises(ValueError, match="channel mismatch"):
+            extractor.extract(epoch)
+
+    def test_empty_and_1d_input_raise(self):
+        from dsp.epoch_extraction import Epoch
+        from dsp.feature_vector import FeatureExtractor
+
+        extractor = FeatureExtractor(250, 8)
+        with pytest.raises(ValueError, match="2D"):
+            extractor.extract(Epoch(data=np.zeros(200), timestamp=0.0, epoch_type="p300"))
+        with pytest.raises(ValueError, match="empty"):
+            extractor.extract(
+                Epoch(data=np.zeros((8, 0)), timestamp=0.0, epoch_type="p300")
+            )
+
+    def test_normal_case_has_advertised_dim(self):
+        from dsp.epoch_extraction import Epoch
+        from dsp.feature_vector import FeatureExtractor
+
+        extractor = FeatureExtractor(250, 8)
+        epoch = Epoch(data=np.random.randn(8, 200), timestamp=0.0, epoch_type="p300")
+        assert len(extractor.extract(epoch)) == extractor.feature_dim
+
+
 class TestBandpassFilter:
     def test_filter_output_shape(self, synthetic_epoch):
         from dsp.bandpass_filter import BandpassFilter

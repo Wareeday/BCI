@@ -1,10 +1,10 @@
 """
 dsp/asr_cleaning.py
 ===================
-Artifact Subspace Reconstruction (ASR) — MNE-Python implementation.
+Simplified artifact cleaning for the real-time DSP pipeline.
 
-ASR identifies and removes high-amplitude artifact bursts by comparing
-EEG data against a clean reference window using PCA.
+Full ASR compares EEG data against a clean reference window using PCA.
+This approximation detects bursts using robust per-channel statistics.
 
 Used after ICA to catch residual artifacts that ICA misses (brief
 spike-like transients from electrode pops or movement).
@@ -44,19 +44,24 @@ class ASRCleaning:
 
     def clean(self, data: np.ndarray) -> np.ndarray:
         """
-        Remove artifact bursts exceeding cutoff × RMS.
+        Interpolate outliers relative to each channel's median.
 
-        Simple version: per-channel amplitude clipping at cutoff * std.
-        Production version: full rank-deficient ASR reconstruction.
+        Scale the median absolute deviation (MAD) to estimate the standard
+        deviation of Gaussian noise. A short burst can inflate the ordinary
+        standard deviation enough to hide itself.
         """
         if data.size == 0:
             return data
-
         clean = data.copy()
-        for ch in range(data.shape[0]):
+        center = np.median(data, axis=1, keepdims=True)
+        deviation = np.abs(data - center)
+        scale = 1.4826 * np.median(deviation, axis=1, keepdims=True)
+        # Quantized channels can have zero MAD despite real variation.
+        # Avoid flagging every non-median sample in that case.
+        if np.any(scale == 0):
+            scale = np.where(scale == 0, np.std(data, axis=1, keepdims=True), scale)
+        for ch, mask in enumerate(deviation > self.cutoff * scale):
             ch_data = clean[ch]
-            threshold = self.cutoff * np.std(ch_data)
-            mask = np.abs(ch_data) > threshold
             if np.any(mask):
                 # Replace artifact samples with interpolated values
                 clean[ch, mask] = np.interp(

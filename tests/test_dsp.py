@@ -128,13 +128,35 @@ class TestNotchFilter:
 
 
 class TestASRCleaning:
-    def test_removes_high_amplitude_artifact(self):
+    @pytest.mark.parametrize("amplitude", [500.0, -500.0])
+    def test_removes_high_amplitude_artifact(self, amplitude):
         from dsp.asr_cleaning import ASRCleaning
+
         asr = ASRCleaning(cutoff=5.0)
-        data = np.random.randn(8, 200).astype(np.float32) * 3.0
-        data[3, 50:70] += 500.0   # inject artifact
+        rng = np.random.default_rng(42)
+        data = rng.normal(0, 3, (8, 200)).astype(np.float32)
+        data[3, 50:70] += amplitude
+        original = data.copy()
+        expected = data.copy()
+        expected[3, 50:70] = np.interp(
+            np.arange(50, 70), [49, 70], data[3, [49, 70]]
+        )
+
         cleaned = asr.clean(data)
-        assert np.max(np.abs(cleaned[3, 50:70])) < 100.0
+
+        np.testing.assert_array_equal(data, original)
+        np.testing.assert_array_equal(cleaned, expected)
+        assert asr.artifacts_cleaned == 20
+
+    def test_preserves_offset_flat_and_quantized_channels(self):
+        from dsp.asr_cleaning import ASRCleaning
+
+        asr = ASRCleaning()
+        data = np.full((3, 200), 100.0, dtype=np.float32)
+        data[0] += np.sin(np.arange(200))
+        data[2, ::4] += 1.0  # Zero MAD despite small, regular variations.
+        np.testing.assert_array_equal(asr.clean(data), data)
+        assert asr.artifacts_cleaned == 0
 
     def test_output_shape(self, synthetic_epoch):
         from dsp.asr_cleaning import ASRCleaning

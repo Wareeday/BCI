@@ -24,6 +24,13 @@ class NotchFilter:
         quality_factor: float = 30.0,
         sample_rate: float = 250.0,
     ):
+        if not np.isfinite(sample_rate) or sample_rate <= 0:
+            raise ValueError("sample_rate must be finite and positive")
+        if not np.isfinite(quality_factor) or quality_factor <= 0:
+            raise ValueError("quality_factor must be finite and positive")
+        if not np.isfinite(notch_hz) or not 0 < notch_hz < sample_rate / 2:
+            raise ValueError("notch_hz must be finite and strictly between zero and Nyquist")
+
         self.notch_hz = notch_hz
         self.quality_factor = quality_factor
         self.sample_rate = sample_rate

@@ -52,6 +52,27 @@ class TestBandpassFilter:
 
 
 class TestNotchFilter:
+    @pytest.mark.parametrize("name, value", [
+        ("sample_rate", 0), ("sample_rate", -1), ("sample_rate", np.inf),
+        ("quality_factor", 0), ("quality_factor", -2), ("quality_factor", np.nan),
+        ("notch_hz", 0), ("notch_hz", -1), ("notch_hz", 125), ("notch_hz", 200),
+        ("notch_hz", np.nan), ("sample_rate", np.nan), ("quality_factor", np.inf),
+    ])
+    def test_invalid_settings_name_the_parameter(self, name, value):
+        from dsp.notch_filter import NotchFilter
+
+        with pytest.raises(ValueError, match=name):
+            NotchFilter(**{name: value})
+
+    @pytest.mark.parametrize("frequency", [50, 60])
+    def test_valid_coefficients(self, frequency):
+        from dsp.notch_filter import NotchFilter
+        from scipy.signal import iirnotch, tf2sos
+
+        expected = tf2sos(*iirnotch(frequency, 30, 250))
+        np.testing.assert_allclose(NotchFilter(frequency).sos, expected)
+
+
     def test_notch_attenuates_50hz(self):
         from dsp.notch_filter import NotchFilter
         nf = NotchFilter(notch_hz=50.0, sample_rate=250.0)

@@ -142,6 +142,26 @@ class TestEpochExtraction:
 
 
 class TestFeatureExtractor:
+    @pytest.mark.parametrize("shape", [(200,), (8, 0), (0, 200), (8, 1, 200)])
+    def test_rejects_empty_or_non_matrix_data(self, shape):
+        from dsp.epoch_extraction import Epoch
+        from dsp.feature_vector import FeatureExtractor
+
+        with pytest.raises(ValueError, match="channels.*samples"):
+            FeatureExtractor().extract(Epoch(np.empty(shape), 0.0, "p300"))
+
+    @pytest.mark.parametrize("channels", [2, 9])
+    def test_mismatch_reports_expected_and_observed_channels(self, channels):
+        from dsp.epoch_extraction import Epoch
+        from dsp.feature_vector import FeatureExtractor
+
+        epoch = Epoch(np.zeros((channels, 200)), 0.0, "p300")
+        with pytest.raises(ValueError, match=rf"8 channels.*{channels}"):
+            FeatureExtractor(n_channels=8).extract(epoch)
+        matching = FeatureExtractor(n_channels=channels)
+        assert matching.extract(epoch).shape == (matching.feature_dim,)
+
+
     def test_feature_vector_length(self, synthetic_epoch):
         from dsp.feature_vector import FeatureExtractor
         from dsp.epoch_extraction import Epoch

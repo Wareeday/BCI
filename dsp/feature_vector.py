@@ -47,6 +47,11 @@ class FeatureExtractor:
         """
         data = epoch.data   # (n_channels, n_samples)
 
+        if data.ndim != 2 or data.size == 0:
+            raise ValueError("Expected non-empty epoch data shaped (channels, samples)")
+        if data.shape[0] != self.n_channels:
+            raise ValueError(f"Expected {self.n_channels} channels, got {data.shape[0]}")
+
         psd_features = self._psd_features(data)
         time_features = self._time_domain_features(data)
         feature_vec = np.concatenate([psd_features, time_features])

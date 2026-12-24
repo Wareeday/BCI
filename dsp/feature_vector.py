@@ -13,10 +13,13 @@ Final feature vector:  concatenated [psd_features | time_features]
 
 These features are the input to the CNN / LDA / SVM classifiers.
 """
+import warnings
+from typing import ClassVar
+
 import numpy as np
-from loguru import logger
 
 from dsp.epoch_extraction import Epoch
+from dsp.signal_quality import ChannelQuality
 
 
 class FeatureExtractor:
@@ -27,7 +30,7 @@ class FeatureExtractor:
     so the downstream CNN input shape is always consistent.
     """
 
-    FREQ_BANDS = {
+    FREQ_BANDS: ClassVar[dict[str, tuple[int, int]]] = {
         "delta": (1, 4),
         "theta": (4, 8),
         "alpha": (8, 13),
@@ -38,9 +41,14 @@ class FeatureExtractor:
         self.sample_rate = sample_rate
         self.n_channels = n_channels
 
-    def extract(self, epoch: Epoch) -> np.ndarray:
+    def extract(
+        self, epoch: Epoch, *, raw_quality: tuple[ChannelQuality, ...] = ()
+    ) -> np.ndarray:
         """
         Extract features from one epoch.
+
+        Warn once for channels that are constant in the epoch or in the
+        optional pre-filter summary. Keep every channel in its original slot.
 
         Returns:
             feature_vector: 1D float32 array
@@ -50,18 +58,23 @@ class FeatureExtractor:
             raise ValueError(
                 f"epoch data must be 2D (n_channels, n_samples), got {data.ndim}D"
             )
+        if not data.size:
+            raise ValueError("epoch data is empty, expected (channels, samples)")
         if data.shape[0] != self.n_channels:
             raise ValueError(
                 f"channel mismatch: extractor expects {self.n_channels} channels, "
                 f"got {data.shape[0]}"
             )
-        if data.shape[0] == 0 or data.shape[1] == 0:
-            raise ValueError("epoch data is empty")
 
-        if data.ndim != 2 or data.size == 0:
-            raise ValueError("Expected non-empty epoch data shaped (channels, samples)")
-        if data.shape[0] != self.n_channels:
-            raise ValueError(f"Expected {self.n_channels} channels, got {data.shape[0]}")
+        flat = {q.index for q in raw_quality if q.status == "flat"}
+        constant = np.all(data == data[:, :1], axis=1) & np.isfinite(data[:, 0])
+        flat.update(np.flatnonzero(constant))
+        if flat:
+            warnings.warn(
+                "Flat EEG channels (zero-based): " + ", ".join(map(str, sorted(flat))),
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
         psd_features = self._psd_features(data)
         time_features = self._time_domain_features(data)

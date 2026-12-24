@@ -20,19 +20,25 @@ Why GNU Radio over pure Python?
 """
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Optional, Callable
 
 import numpy as np
 from loguru import logger
 
-from dsp.bandpass_filter import BandpassFilter
-from dsp.notch_filter import NotchFilter
-from dsp.ica_artifact_removal import ICARemoval
+from acquisition.openbci_board import EEGSample
 from dsp.asr_cleaning import ASRCleaning
+from dsp.bandpass_filter import BandpassFilter
 from dsp.epoch_extraction import EpochExtractor
 from dsp.feature_vector import FeatureExtractor
-from acquisition.openbci_board import EEGSample
+from dsp.ica_artifact_removal import ICARemoval
+from dsp.notch_filter import NotchFilter
+from dsp.signal_quality import (
+    MAX_RANGE_UV,
+    MIN_RANGE_UV,
+    ChannelQuality,
+    summarize_channels,
+)
 
 
 @dataclass
@@ -46,6 +52,7 @@ class ProcessedEEG:
     epoch_type: str                     # 'p300' or 'motor_imagery'
     latency_ms: float                   # end-to-end DSP latency
     quality_score: float                # 0–1 signal quality
+    raw_channel_quality: tuple[ChannelQuality, ...] = ()
 
 
 class DSPPipeline:
@@ -69,7 +76,7 @@ class DSPPipeline:
         bandpass_low: float = 1.0,
         bandpass_high: float = 40.0,
         epoch_type: str = "p300",      # or "motor_imagery"
-        on_features: Optional[Callable] = None,
+        on_features: Callable | None = None,
     ):
         if isinstance(n_channels, bool) or not isinstance(n_channels, int) or n_channels <= 0:
             raise ValueError(f"n_channels must be a positive integer, got {n_channels!r}")
@@ -120,7 +127,7 @@ class DSPPipeline:
         self._latencies: list[float] = []
         logger.success("DSP pipeline ready")
 
-    def process_sample(self, sample: EEGSample) -> Optional[ProcessedEEG]:
+    def process_sample(self, sample: EEGSample) -> ProcessedEEG | None:
         """
         Add one sample to rolling buffer; process epoch when full.
 
@@ -146,6 +153,9 @@ class DSPPipeline:
                 return None
             epoch_raw = epoch_raw[:, -self._epoch_samples:]
 
+        # Report the original channels before filters or ICA can mask a flat trace.
+        raw_quality = summarize_channels(epoch_raw)
+
         # ── Stage 1: Bandpass filter ───────────────────────────────
         filtered = self.bandpass.filter(epoch_raw)
 
@@ -160,7 +170,7 @@ class DSPPipeline:
 
         # ── Stage 5 + 6: Epoch extraction + feature vector ────────
         epoch = self.epoch_extractor.extract(asr_clean, sample.timestamp)
-        features = self.feature_extractor.extract(epoch)
+        features = self.feature_extractor.extract(epoch, raw_quality=raw_quality)
 
         t_end = time.perf_counter()
         latency_ms = (t_end - t_start) * 1000.0
@@ -180,6 +190,7 @@ class DSPPipeline:
             epoch_type=self.epoch_type,
             latency_ms=latency_ms,
             quality_score=quality,
+            raw_channel_quality=raw_quality,
         )
 
         if self.on_features:
@@ -202,9 +213,8 @@ class DSPPipeline:
     @staticmethod
     def _compute_quality(clean: np.ndarray) -> float:
         """
-        Simple signal quality score [0, 1] based on amplitude range.
-        Valid EEG: 1–100 µV peak-to-peak per channel.
+        Fraction of cleaned channels within the pipeline's amplitude bounds.
         """
         pp = np.ptp(clean, axis=1)    # peak-to-peak per channel
-        good = np.sum((pp > 1.0) & (pp < 150.0))
+        good = np.sum((pp > MIN_RANGE_UV) & (pp < MAX_RANGE_UV))
         return good / clean.shape[0]

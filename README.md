@@ -29,6 +29,32 @@ python scripts/validate_iso14155.py   # ISO 14155 compliance report
 
 ---
 
+## Inspect a signal window
+
+Use `summarize_channels` on a matrix with one channel per row and samples in
+microvolts. This example uses synthetic traces and needs only NumPy.
+
+```python
+from dsp.signal_quality import summarize_channels
+
+for q in summarize_channels([[7, 7, 7], [1, 4, 2], [-90, 90, 0]]):
+    print(q.index, q.peak_to_peak_uv, q.status)
+# 0 0.0 flat
+# 1 3.0 in_range
+# 2 180.0 high_amplitude
+```
+
+`ProcessedEEG.raw_channel_quality` reports the same measurements on the
+input window before filtering. The existing `quality_score` still uses the
+cleaned signal. Both use the pipeline's amplitude heuristic. A peak-to-peak
+range above 1 and below 150 µV is in range. A constant trace is `flat`,
+other ranges up to 1 µV are `low_amplitude`, and ranges of at least 150 µV
+are `high_amplitude`. A channel with NaN or infinity reports `non_finite`
+and no amplitude.
+
+Before feature extraction, a `RuntimeWarning` lists the zero-based indices
+of flat channels. Feature order and vector length stay unchanged.
+
 ## Key Results
 
 | Metric | Target | Achieved |

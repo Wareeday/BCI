@@ -212,7 +212,9 @@ class TestFeatureExtractor:
         with pytest.raises(ValueError, match=rf"8 channels.*{channels}"):
             FeatureExtractor(n_channels=8).extract(epoch)
         matching = FeatureExtractor(n_channels=channels)
-        assert matching.extract(epoch).shape == (matching.feature_dim,)
+        with pytest.warns(RuntimeWarning, match="Flat EEG channels"):
+            features = matching.extract(epoch)
+        assert features.shape == (matching.feature_dim,)
 
 
     def test_feature_vector_length(self, synthetic_epoch):

@@ -255,20 +255,31 @@ class TestDSPLatencyBudget:
         asr = ASRCleaning()
         fe = FeatureExtractor(sample_rate=250.0, n_channels=8)
 
-        latencies = []
-        for _ in range(50):
-            t0 = time.perf_counter()
+        def run_once():
             filtered = bp.filter(synthetic_epoch)
             notched = nf.filter(filtered)
             cleaned = asr.clean(notched)
             epoch_obj = Epoch(data=cleaned, timestamp=0.0, epoch_type="p300")
-            _ = fe.extract(epoch_obj)
+            return fe.extract(epoch_obj)
+
+        # Warm up first so imports, filter setup and first-call costs
+        # do not land in the measured samples.
+        for _ in range(10):
+            run_once()
+
+        latencies = []
+        for _ in range(100):
+            t0 = time.perf_counter()
+            _ = run_once()
             latencies.append((time.perf_counter() - t0) * 1000)
 
-        mean_ms = np.mean(latencies)
+        median_ms = np.median(latencies)
         p95_ms = np.percentile(latencies, 95)
+        # Median, not mean, so one scheduler hiccup on a shared CI
+        # runner does not fail the budget. The p95 check still catches
+        # a pipeline that is slow most of the time.
         # Allow 6ms for compute (acquisition 4ms is hardware, not measured here)
-        assert mean_ms < 6.0, f"DSP mean={mean_ms:.2f}ms exceeds 6ms budget"
+        assert median_ms < 6.0, f"DSP median={median_ms:.2f}ms exceeds 6ms budget"
         assert p95_ms < 9.0, f"DSP p95={p95_ms:.2f}ms exceeds 9ms budget"
 
 

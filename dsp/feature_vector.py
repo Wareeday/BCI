@@ -50,18 +50,15 @@ class FeatureExtractor:
             raise ValueError(
                 f"epoch data must be 2D (n_channels, n_samples), got {data.ndim}D"
             )
+        if data.shape[0] == 0 or data.shape[1] == 0:
+            raise ValueError(
+                "Expected non-empty epoch data shaped (channels, samples)"
+            )
         if data.shape[0] != self.n_channels:
             raise ValueError(
                 f"channel mismatch: extractor expects {self.n_channels} channels, "
                 f"got {data.shape[0]}"
             )
-        if data.shape[0] == 0 or data.shape[1] == 0:
-            raise ValueError("epoch data is empty")
-
-        if data.ndim != 2 or data.size == 0:
-            raise ValueError("Expected non-empty epoch data shaped (channels, samples)")
-        if data.shape[0] != self.n_channels:
-            raise ValueError(f"Expected {self.n_channels} channels, got {data.shape[0]}")
 
         psd_features = self._psd_features(data)
         time_features = self._time_domain_features(data)
@@ -76,28 +73,31 @@ class FeatureExtractor:
         """
         from scipy.signal import welch
         n_per_seg = min(256, data.shape[1])
-        features = []
-        for ch in range(data.shape[0]):
-            freqs, psd = welch(data[ch], fs=self.sample_rate, nperseg=n_per_seg)
-            for (low, high) in self.FREQ_BANDS.values():
-                band_idx = (freqs >= low) & (freqs < high)
-                band_power = np.mean(psd[band_idx]) if np.any(band_idx) else 0.0
-                features.append(np.log1p(band_power))   # log-scale for stability
-        return np.array(features, dtype=np.float32)
+        # One Welch call for all channels. Calling welch per channel
+        # dominated the pipeline latency and gave the same numbers.
+        freqs, psd = welch(data, fs=self.sample_rate, nperseg=n_per_seg, axis=-1)
+        band_columns = []
+        for (low, high) in self.FREQ_BANDS.values():
+            band_idx = (freqs >= low) & (freqs < high)
+            if np.any(band_idx):
+                band_power = np.mean(psd[:, band_idx], axis=1)
+            else:
+                band_power = np.zeros(data.shape[0])
+            # log-scale for stability
+            band_columns.append(np.log1p(band_power))
+        features = np.column_stack(band_columns).ravel()
+        return features.astype(np.float32)
 
     def _time_domain_features(self, data: np.ndarray) -> np.ndarray:
         """
         Per-channel: mean, variance, kurtosis = 8×3 = 24 features.
         """
-        features = []
-        for ch in range(data.shape[0]):
-            x = data[ch]
-            mean = float(np.mean(x))
-            var = float(np.var(x))
-            std = np.std(x) + 1e-10
-            kurt = float(np.mean(((x - mean) / std) ** 4) - 3.0)
-            features.extend([mean, var, kurt])
-        return np.array(features, dtype=np.float32)
+        mean = np.mean(data, axis=1)
+        var = np.var(data, axis=1)
+        std = np.std(data, axis=1) + 1e-10
+        kurt = np.mean(((data - mean[:, None]) / std[:, None]) ** 4, axis=1) - 3.0
+        features = np.column_stack([mean, var, kurt]).ravel()
+        return features.astype(np.float32)
 
     @property
     def feature_dim(self) -> int:

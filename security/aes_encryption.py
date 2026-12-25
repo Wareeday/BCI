@@ -19,7 +19,7 @@ import base64
 import json
 import os
 import time
-from typing import Union
+from typing import Optional, Union
 import numpy as np
 from loguru import logger
 
@@ -128,13 +128,13 @@ class AESEncryption:
             self._decrypt_count += 1
             return plaintext
         except Exception as exc:
-            logger.error(f"AES decryption failed — possible tampering: {exc}")
+            logger.error(f"AES decryption failed - possible tampering: {exc}")
             raise ValueError(f"Decryption failed: {exc}") from exc
 
     def encrypt_feature_vector(self, features: np.ndarray, user_id: str) -> dict:
         """
         Encrypt a feature vector with user_id as authenticated additional data.
-        The user_id binds the ciphertext to the user — prevents mix-up attacks.
+        The user_id binds the ciphertext to the user - prevents mix-up attacks.
         """
         if not CRYPTO_AVAILABLE or self._key is None:
             return {"features": features.tolist(), "encrypted": False}
@@ -158,7 +158,7 @@ class AESEncryption:
 
     @property
     def key_hex(self) -> str:
-        """Export key as hex (for secure storage — never log this)."""
+        """Export key as hex (for secure storage - never log this)."""
         return self._key.hex() if self._key else ""
 
     def get_stats(self) -> dict:
@@ -168,7 +168,3 @@ class AESEncryption:
             "algorithm": "AES-256-GCM",
             "key_size_bits": self.KEY_SIZE_BYTES * 8,
         }
-
-
-# Type hint fix for Optional
-from typing import Optional

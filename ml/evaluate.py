@@ -41,7 +41,14 @@ def evaluate_classifier(
     Returns:
         dict with accuracy, confusion matrix, per-class metrics, latency
     """
-    class_names = MI_CLASS_NAMES if paradigm == "motor_imagery" else P300_CLASS_NAMES
+    names_by_paradigm = {"motor_imagery": MI_CLASS_NAMES, "p300": P300_CLASS_NAMES}
+    if paradigm not in names_by_paradigm:
+        raise ValueError(f"unknown paradigm {paradigm!r}: use 'motor_imagery' or 'p300'")
+    class_names = names_by_paradigm[paradigm]
+    if len(X_test) == 0:
+        raise ValueError("X_test is empty")
+    if n_inference_trials <= 0:
+        raise ValueError(f"n_inference_trials must be positive, got {n_inference_trials}")
 
     # ── Predictions ───────────────────────────────────────────────
     y_pred = []
@@ -54,11 +61,18 @@ def evaluate_classifier(
     y_pred = np.array(y_pred)
     y_probs = np.array(y_probs)
 
+    # one report row per label value present, named by that value
+    labels = np.union1d(y_test, y_pred).tolist()
+    if any(label not in range(len(class_names)) for label in labels):
+        raise ValueError(f"labels {labels} do not all belong to paradigm {paradigm!r}")
+    target_names = [class_names[int(label)] for label in labels]
+
     acc = accuracy_score(y_test, y_pred)
     cm = confusion_matrix(y_test, y_pred)
     report = classification_report(
         y_test, y_pred,
-        target_names=class_names[:len(np.unique(y_test))],
+        labels=labels,
+        target_names=target_names,
         output_dict=True,
     )
 
@@ -96,7 +110,7 @@ def evaluate_classifier(
     print(f"  Budget (<10ms): {'✓' if mean_lat < 10 else '✗'}")
     print(f"{'='*50}\n")
     print(classification_report(y_test, y_pred,
-                                  target_names=class_names[:len(np.unique(y_test))]))
+                                  labels=labels, target_names=target_names))
     return result
 
 
